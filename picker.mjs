@@ -1,6 +1,6 @@
 import { getSupportedThinkingLevels } from '@earendil-works/pi-ai/compat';
 import { Key, matchesKey, truncateToWidth, visibleWidth } from '@earendil-works/pi-tui';
-import { activations, emptyPolicy, modelKey, newRow, profileName, roles, selected, tiers, validKey, validate } from './policy.mjs';
+import { activations, emptyPolicy, modelKey, newRow, profileName, reviewDefaults, roles, selected, tiers, validKey, validate } from './policy.mjs';
 
 const labels = ['Main', 'Implement', 'Worker', 'Opinion', 'Council'];
 function column(text, width) {
@@ -30,6 +30,7 @@ export function matrix(tui, theme, keys, done, state, rows, visible) {
       const wide = width >= 78;
       const cell = 10, modelWidth = width - cell * roles.length - 3;
       const current = visible[state.index], row = rows.get(current);
+      const automatic = selected(draft).reviewAuthorization !== null;
       const lines = [theme.fg('accent', theme.bold(`Model roles · ${draft.active}`)) +
         theme.fg('dim', `   ${visible.length} models${state.search ? ' · /' + state.search : ''}`)];
       if (wide) lines.push('   ' + column('Provider / model', modelWidth) + labels.map((s, i) =>
@@ -54,13 +55,14 @@ export function matrix(tui, theme, keys, done, state, rows, visible) {
         lines.push(`${row.activation} · ${row.tier} · ${row.thinking} · ${row.maxTokens} tokens · ${row.maxRequests ?? '∞'} ${row.maxRequests === 1 ? 'call' : 'calls'}`);
       } else lines.push('No matching models. Press / to search again.');
       lines.push(theme.fg('dim', '↑↓ model  ←→ role  Space toggle  Enter settings'),
-        theme.fg('dim', '/ filter  Tab profiles  S save  Esc discard'));
+        theme.fg('dim', `A reviews: ${automatic ? 'automatic' : 'manual'}  / filter  Tab profiles  S save  Esc discard`));
       return lines.map(s => truncateToWidth(s, width));
     },
     handleInput(data) {
       const id = visible[state.index];
       if (keys.matches(data, 'tui.select.cancel')) return done('cancel');
       if (matchesKey(data, 's') || matchesKey(data, Key.ctrl('s'))) return done('save');
+      if (matchesKey(data, 'a')) return done('authorization');
       if (matchesKey(data, Key.tab)) return done('profiles');
       if (data === '/') return done('search');
       if (!id) return;
@@ -115,7 +117,7 @@ async function profiles(ui, draft) {
     const name = await ui.input('New profile name', 'Economy');
     if (name === undefined) return;
     if (!profileName.test(name) || names.includes(name)) return ui.notify('Choose a unique name (letters, numbers, dash, dot, underscore).', 'warning');
-    draft.profiles.push({ name, models: structuredClone(selected(draft).models) });
+    draft.profiles.push({ ...structuredClone(selected(draft)), name });
     draft.active = name;
   } else if (action === '− Remove current') {
     if (names.length === 1) return ui.notify('Keep at least one profile.', 'warning');
@@ -146,18 +148,23 @@ export async function editProfiles(ctx, store) {
     const id = visible[state.index];
     if (action === 'settings') await configure(ctx.ui, rows.get(id), choices.get(id) ?? ['auto']);
     profile.models = [...rows.values()].filter(row => row.roles.length);
-    if (action === 'profiles') {
+    if (action === 'authorization') {
+      profile.reviewAuthorization = profile.reviewAuthorization === null ? { ...reviewDefaults } : null;
+    } else if (action === 'profiles') {
       await profiles(ctx.ui, draft); state.index = 0; state.search = '';
     } else if (action === 'search') {
       const text = await ctx.ui.input('Filter by provider or model (blank clears)', state.search);
       if (text !== undefined) { state.search = text.replace(/\p{C}/gu, '').trim(); state.index = 0; }
     } else if (action === 'save') {
+      if (!Object.hasOwn(profile, 'reviewAuthorization')) profile.reviewAuthorization = { ...reviewDefaults };
       try { validate({ ...draft, revision: draft.revision ?? '0'.repeat(36) }); }
       catch (error) { ctx.ui.notify(error.message, 'warning'); continue; }
       const mains = profile.models.filter(r => r.roles.includes('main') && r.activation !== 'disabled');
-      if (await ctx.ui.confirm('Save global model roles?', `Profile: ${draft.active}. Main: ${mains.map(r => r.model).join(', ')}.\nNormal prompts on other models will be blocked. This does not authorize spending.`)) {
-        return store.save(draft, original);
-      }
+      const limits = profile.reviewAuthorization;
+      const reviews = limits ? `Authorize automatic tool-free reviews in trusted Pi sessions, now and on future starts. Only assigned, scoped models and efforts. ${limits.maxParallel} in parallel, ${limits.maxRequestsPerTask} requests and ${limits.maxCouncilRounds} council rounds per task. Press A in the editor for manual approval.`
+        : 'Automatic reviews off. Reviewers require separate approval.';
+      const confirmed = await ctx.ui.confirm('Save global model roles?', `Profile: ${draft.active}. Main: ${mains.map(r => r.model).join(', ')}.\nNormal prompts on other models will be blocked.\n${reviews}\nProvider charges may apply. No additional spending or disclosure permission.`);
+      if (confirmed === true) return store.save(draft, original);
     }
   }
 }

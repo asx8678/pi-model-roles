@@ -9,7 +9,11 @@ export const tiers = ['local', 'included', 'economy', 'standard', 'premium'];
 export const profileName = /^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/;
 export const modelKey = m => `${m.provider}/${m.id}`;
 export const validKey = k => typeof k === 'string' && k.length <= 256 && /^[^/\s\p{C}]+\/[^\s\p{C}]+$/u.test(k);
-export const emptyPolicy = () => ({ version: 1, active: 'Default', profiles: [{ name: 'Default', models: [] }] });
+// The picker proposes automatic reviews. Only a confirmed save records authority;
+// never infer it when reading a profile written by a preferences-only version.
+export const reviewDefaults = Object.freeze({ maxParallel: 4, maxRequestsPerTask: 15, maxCouncilRounds: 2 });
+export const emptyPolicy = () => ({ version: 1, active: 'Default',
+  profiles: [{ name: 'Default', models: [], reviewAuthorization: { ...reviewDefaults } }] });
 export const selected = doc => doc.profiles.find(p => p.name === doc.active);
 export function newRow(model) {
   const premium = model.startsWith('openrouter/');
@@ -24,10 +28,17 @@ function check(ok, message) { if (!ok) throw new Error(message); }
 export function validate(doc) {
   check(exact(doc, ['version','active','profiles','revision']) && doc.version === 1 &&
     typeof doc.revision === 'string' && /^[a-f0-9-]{36}$/.test(doc.revision) &&
-    Array.isArray(doc.profiles) && doc.profiles.length && doc.profiles.every(p => exact(p, ['name','models']) &&
+    Array.isArray(doc.profiles) && doc.profiles.length && doc.profiles.every(p =>
+      (exact(p, ['name','models']) || exact(p, ['name','models','reviewAuthorization'])) &&
       typeof p.name === 'string' && profileName.test(p.name) && Array.isArray(p.models)) &&
     unique(doc.profiles.map(p => p.name)) && selected(doc), 'Invalid model roles document or active profile.');
   for (const profile of doc.profiles) {
+    const limits = profile.reviewAuthorization;
+    if (Object.hasOwn(profile, 'reviewAuthorization') && limits !== null) {
+      check(exact(limits, Object.keys(reviewDefaults)) && Object.entries(reviewDefaults).every(([key, max]) =>
+        Number.isSafeInteger(limits[key]) && limits[key] > 0 && limits[key] <= max),
+        `Invalid automatic review limits in ${profile.name}.`);
+    }
     for (const m of profile.models) {
       check(exact(m, Object.keys(newRow(''))) && validKey(m.model) && Array.isArray(m.roles) && m.roles.length &&
         unique(m.roles) && m.roles.every(r => roles.includes(r)) && efforts.includes(m.thinking) &&
@@ -61,7 +72,8 @@ export function policyStore(agentDir) {
     try {
       const doc = load();
       if (!doc) return { version: 1, state: 'unconfigured' };
-      return { version: 1, state: 'ready', revision: doc.revision, profile: doc.active, models: selected(doc).models };
+      const { models, reviewAuthorization = null } = selected(doc);
+      return { version: 1, state: 'ready', revision: doc.revision, profile: doc.active, models, reviewAuthorization };
     } catch { return { version: 1, state: 'invalid' }; }
   }
   function save(draft, original) {

@@ -33,6 +33,34 @@ test('inactive before setup; exact provider and model permissions survive reload
   if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600);
 });
 
+test('automatic review defaults are bounded, detached and scoped to the saved profile', t => {
+  const { store } = setup(t);
+  const draft = example();
+  const limits = { maxParallel: 4, maxRequestsPerTask: 15, maxCouncilRounds: 2 };
+  assert.deepEqual(draft.profiles[0].reviewAuthorization, limits);
+  draft.profiles.push({ name: 'Manual', models: draft.profiles[0].models, reviewAuthorization: null });
+  const saved = store.save(draft);
+  store.snapshot().reviewAuthorization.maxParallel = 100;
+  assert.deepEqual(store.snapshot().reviewAuthorization, limits);
+  store.save({ ...saved, active: 'Manual' }, saved);
+  assert.equal(store.snapshot().reviewAuthorization, null);
+});
+
+test('legacy profiles have no standing authority; malformed or elevated limits fail closed', t => {
+  const { store } = setup(t);
+  const draft = example();
+  delete draft.profiles[0].reviewAuthorization;
+  const legacy = store.save(draft);
+  assert.equal(store.snapshot().reviewAuthorization, null);
+  for (const patch of [{ maxParallel: 5 }, { maxCouncilRounds: 3 }, { maxRequestsPerTask: 16 },
+    { maxRequestsPerTask: 0 }, { maxParallel: '1' }, { noLimits: true }]) {
+    const bad = structuredClone(legacy);
+    bad.profiles[0].reviewAuthorization = { ...emptyPolicy().profiles[0].reviewAuthorization, ...patch };
+    assert.throws(() => store.save(bad, legacy), /review limits/);
+  }
+  assert.equal(store.snapshot().reviewAuthorization, null);
+});
+
 test('switch profile, reject stale edits and retain the other writer’s settings', t => {
   const { store, file } = setup(t);
   const old = store.save(example());
