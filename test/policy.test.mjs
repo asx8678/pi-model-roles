@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { emptyPolicy, mainAllowed, newRow, policyStore, validate } from '../policy.mjs';
+import { emptyPolicy, mainAllowed, newRow, policyStore, reviewModes, validate } from '../policy.mjs';
 
 const main = { provider: 'direct', id: 'vendor/a' };
 const example = () => {
@@ -31,6 +31,20 @@ test('inactive before setup; exact provider and model permissions survive reload
   policy.models[1].roles.push('main');
   assert.deepEqual(store.snapshot().models[1].roles, ['council']);
   if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600);
+});
+
+test('draft review mode is not saved authority, including on legacy and duplicate profiles', () => {
+  const draft = example();
+  assert.deepEqual(reviewModes(undefined, draft), { saved: 'none', proposed: 'automatic' });
+  delete draft.profiles[0].reviewAuthorization;
+  const legacy = structuredClone(draft);
+  assert.deepEqual(reviewModes(legacy, draft), { saved: 'manual', proposed: 'automatic' });
+  draft.profiles[0].reviewAuthorization = null;
+  assert.deepEqual(reviewModes(legacy, draft), { saved: 'manual', proposed: 'manual' });
+  assert.deepEqual(reviewModes(example(), draft), { saved: 'automatic', proposed: 'manual' });
+  draft.profiles.push({ ...draft.profiles[0], name: 'Copy' });
+  draft.active = 'Copy';
+  assert.deepEqual(reviewModes(legacy, draft), { saved: 'none', proposed: 'manual' });
 });
 
 test('automatic review defaults are bounded, detached and scoped to the saved profile', t => {

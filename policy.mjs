@@ -15,6 +15,14 @@ export const reviewDefaults = Object.freeze({ maxParallel: 4, maxRequestsPerTask
 export const emptyPolicy = () => ({ version: 1, active: 'Default',
   profiles: [{ name: 'Default', models: [], reviewAuthorization: { ...reviewDefaults } }] });
 export const selected = doc => doc.profiles.find(p => p.name === doc.active);
+// A legacy profile proposes automatic reviews, but has no saved authorization yet.
+export function reviewModes(original, draft) {
+  const saved = original?.profiles.find(p => p.name === draft.active);
+  return {
+    saved: !saved ? 'none' : saved.reviewAuthorization ? 'automatic' : 'manual',
+    proposed: selected(draft).reviewAuthorization === null ? 'manual' : 'automatic',
+  };
+}
 export function newRow(model) {
   const premium = model.startsWith('openrouter/');
   return { model, roles: [], thinking: 'auto', tier: premium ? 'premium' : 'standard',

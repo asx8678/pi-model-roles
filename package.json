@@ -1,6 +1,6 @@
 {
   "name": "pi-model-roles",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "A role matrix and user-owned model profiles for Pi extensions.",
   "type": "module",
   "keywords": ["pi-package", "pi-extension", "model-roles"],
