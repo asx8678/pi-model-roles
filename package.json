@@ -1,0 +1,16 @@
+{
+  "name": "pi-model-roles",
+  "version": "0.1.0",
+  "description": "A role matrix and user-owned model profiles for Pi extensions.",
+  "type": "module",
+  "keywords": ["pi-package", "pi-extension", "model-roles"],
+  "repository": "github:asx8678/pi-model-roles",
+  "files": ["index.ts", "policy.mjs", "picker.mjs", "README.md"],
+  "pi": { "extensions": ["./index.ts"] },
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*"
+  },
+  "scripts": { "test": "node --test" }
+}
